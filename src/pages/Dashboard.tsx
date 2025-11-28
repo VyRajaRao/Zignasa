@@ -86,6 +86,32 @@ export const Dashboard = () => {
         {/* Quick Stats */}
         <QuickStats />
 
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="card glass p-4 shadow-soft">
+            <h3 className={cn('font-semibold mb-2', elderlyMode && 'text-lg')}>Orders & Store</h3>
+            <p className="text-muted-foreground mb-4">Search vendors and quick-order medicines.</p>
+            <Link to="/orders-store">
+              <Button className="gradient-primary">Open Store</Button>
+            </Link>
+          </div>
+
+          <div className="card glass p-4 shadow-soft">
+            <h3 className={cn('font-semibold mb-2', elderlyMode && 'text-lg')}>Video Consultation</h3>
+            <p className="text-muted-foreground mb-4">Start or join a secure video call with providers.</p>
+            <Link to="/video-consultation">
+              <Button className="gradient-primary">Start Video</Button>
+            </Link>
+          </div>
+
+          <div className="card glass p-4 shadow-soft">
+            <h3 className={cn('font-semibold mb-2', elderlyMode && 'text-lg')}>Prescription Voice</h3>
+            <p className="text-muted-foreground mb-4">Play prescriptions aloud with custom verbosity.</p>
+            <Link to="/prescription-voice">
+              <Button className="gradient-primary">Open Voice Player</Button>
+            </Link>
+          </div>
+        </div>
+
         {/* Today's Schedule */}
         <Card className="shadow-soft">
           <CardHeader>

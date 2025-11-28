@@ -74,6 +74,30 @@ export const useVoiceReminder = () => {
     speak(messages[action] || `${action} ${medicineName}`);
   }, [speak]);
 
+  const speakPrescription = useCallback((medicines: { name: string; strength?: string; frequency?: string }[], opts: { variant?: 'simple' | 'detailed' | 'step' } = {}) => {
+    if (!isSupported || medicines.length === 0) return;
+    const variant = opts.variant || 'simple';
+    if (variant === 'simple') {
+      const lines = medicines.map(m => `${m.name}${m.strength ? ` ${m.strength}` : ''}`);
+      speak(`Prescription: ${lines.join(', ')}.`);
+      return;
+    }
+
+    if (variant === 'detailed') {
+      medicines.forEach((m, i) => {
+        const text = `Medicine ${i + 1}: ${m.name}${m.strength ? `, strength ${m.strength}` : ''}${m.frequency ? `, take ${m.frequency}` : ''}.`;
+        speak(text, { rate: 0.9, pitch: 1 });
+      });
+      return;
+    }
+
+    // step-by-step
+    medicines.forEach((m, i) => {
+      const text = `Step ${i + 1}. Take ${m.name}${m.strength ? ` ${m.strength}` : ''}${m.frequency ? `, frequency: ${m.frequency}` : ''}. Repeat as prescribed.`;
+      speak(text, { rate: 0.85, pitch: 1 });
+    });
+  }, [isSupported, speak]);
+
   const cancel = useCallback(() => {
     if (isSupported) {
       window.speechSynthesis.cancel();
@@ -85,6 +109,7 @@ export const useVoiceReminder = () => {
     speak,
     speakDoseReminder,
     speakConfirmation,
+    speakPrescription,
     cancel,
     isSpeaking,
     isSupported

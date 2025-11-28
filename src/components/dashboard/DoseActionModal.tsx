@@ -19,6 +19,7 @@ interface DoseActionModalProps {
   onConfirm: (notes?: string) => void;
   medicineName: string;
   action: 'TAKEN' | 'SKIPPED';
+  warningMessage?: string;
 }
 
 const quickNotes = [
@@ -35,7 +36,8 @@ export const DoseActionModal = ({
   onClose,
   onConfirm,
   medicineName,
-  action
+  action,
+  warningMessage
 }: DoseActionModalProps) => {
   const [notes, setNotes] = useState('');
   const { elderlyMode } = useStore();
@@ -73,6 +75,11 @@ export const DoseActionModal = ({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          {warningMessage && (
+            <div className="p-3 rounded-lg border-2 border-warning bg-warning/10 text-warning">
+              {warningMessage}
+            </div>
+          )}
           <p className={cn('text-muted-foreground', elderlyMode && 'text-lg')}>
             {action === 'TAKEN' 
               ? `Confirm that you've taken ${medicineName}`

@@ -2,32 +2,32 @@ import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '@/components/layout/Layout';
 import { useStore } from '@/store/useStore';
-import { parsePrescription, generateId } from '@/services/api';
+import { parsePrescription, generateId, parseFrequencyToSchedule } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { 
-  Upload, 
-  FileText, 
-  Image, 
-  Loader2, 
-  Check, 
+import {
+  Upload,
+  FileText,
+  Image,
+  Loader2,
+  Check,
   ArrowLeft,
   Camera,
   Plus,
   Pill
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ParsedMedicine, Prescription } from '@/types';
+import { ParsedMedicine, Prescription, Medicine, Schedule } from '@/types';
 
 export const PrescriptionUpload = () => {
   const navigate = useNavigate();
-  const { addPrescription, user, elderlyMode } = useStore();
+  const { addPrescription, addMedicine, addSchedule, user, elderlyMode } = useStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [parsing, setParsing] = useState(false);
@@ -38,7 +38,7 @@ export const PrescriptionUpload = () => {
     const selectedFile = e.target.files?.[0];
     if (selectedFile) {
       setFile(selectedFile);
-      
+
       // Create preview for images
       if (selectedFile.type.startsWith('image/')) {
         const reader = new FileReader();
@@ -54,7 +54,7 @@ export const PrescriptionUpload = () => {
 
   const handleUpload = async () => {
     if (!file) return;
-    
+
     setParsing(true);
     try {
       const medicines = await parsePrescription(file);
@@ -69,8 +69,8 @@ export const PrescriptionUpload = () => {
   };
 
   const toggleMedicineConfirmed = (index: number) => {
-    setParsedMedicines(prev => 
-      prev.map((med, i) => 
+    setParsedMedicines(prev =>
+      prev.map((med, i) =>
         i === index ? { ...med, confirmed: !med.confirmed } : med
       )
     );
@@ -86,12 +86,13 @@ export const PrescriptionUpload = () => {
 
   const handleSave = () => {
     const confirmedMedicines = parsedMedicines.filter(m => m.confirmed);
-    
+
     if (confirmedMedicines.length === 0) {
       toast.error('Please confirm at least one medicine');
       return;
     }
-    
+
+    // Save the prescription record
     const prescription: Prescription = {
       id: generateId(),
       userId: user?.id || '',
@@ -100,10 +101,45 @@ export const PrescriptionUpload = () => {
       parsedMedicines: confirmedMedicines,
       status: 'processed'
     };
-    
     addPrescription(prescription);
-    toast.success(`${confirmedMedicines.length} medicine(s) saved from prescription`);
-    navigate('/prescriptions');
+
+    // Create Medicine and Schedule entries
+    let addedCount = 0;
+    confirmedMedicines.forEach(parsed => {
+      const medicineId = generateId();
+
+      // Create Medicine
+      const medicine: Medicine = {
+        id: medicineId,
+        userId: user?.id || '',
+        name: parsed.name,
+        strength: parsed.strength,
+        form: 'tablet', // Default, user can edit later
+        colorTag: 'blue', // Default
+        stockCount: 30, // Default assumption
+        refillThreshold: 5,
+        instructions: parsed.instructions,
+        createdAt: new Date().toISOString()
+      };
+      addMedicine(medicine);
+
+      // Create Schedule
+      const { type, times } = parseFrequencyToSchedule(parsed.frequency);
+      const schedule: Schedule = {
+        id: generateId(),
+        medicineId: medicineId,
+        frequencyType: type,
+        timesOfDay: times,
+        startDate: new Date().toISOString(),
+        dosageAmount: 1,
+        dosageUnit: 'tablet'
+      };
+      addSchedule(schedule);
+      addedCount++;
+    });
+
+    toast.success(`${addedCount} medicine(s) added to your schedule`);
+    navigate('/medicines');
   };
 
   return (
@@ -123,7 +159,7 @@ export const PrescriptionUpload = () => {
             {step === 'upload' ? 'Upload Prescription' : 'Review Extracted Medicines'}
           </h1>
           <p className={cn('text-muted-foreground', elderlyMode && 'text-lg')}>
-            {step === 'upload' 
+            {step === 'upload'
               ? 'Upload a photo or PDF of your prescription'
               : 'Verify the extracted information and confirm the medicines to add'
             }
@@ -140,9 +176,9 @@ export const PrescriptionUpload = () => {
                 onChange={handleFileSelect}
                 className="hidden"
               />
-              
+
               {!file ? (
-                <div 
+                <div
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
                     'border-2 border-dashed border-border rounded-xl p-12 text-center cursor-pointer',
@@ -171,14 +207,14 @@ export const PrescriptionUpload = () => {
                 <div className="space-y-4">
                   {preview && (
                     <div className="relative rounded-lg overflow-hidden border border-border">
-                      <img 
-                        src={preview} 
-                        alt="Prescription preview" 
+                      <img
+                        src={preview}
+                        alt="Prescription preview"
                         className="w-full max-h-64 object-contain bg-muted"
                       />
                     </div>
                   )}
-                  
+
                   <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
                     <div className="flex items-center gap-3">
                       <FileText size={24} className="text-primary" />
@@ -189,8 +225,8 @@ export const PrescriptionUpload = () => {
                         </p>
                       </div>
                     </div>
-                    <Button 
-                      variant="ghost" 
+                    <Button
+                      variant="ghost"
                       size="sm"
                       onClick={() => {
                         setFile(null);
@@ -200,7 +236,7 @@ export const PrescriptionUpload = () => {
                       Remove
                     </Button>
                   </div>
-                  
+
                   <Button
                     onClick={handleUpload}
                     disabled={parsing}
@@ -226,9 +262,19 @@ export const PrescriptionUpload = () => {
 
         {step === 'review' && (
           <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className={cn('text-lg font-semibold', elderlyMode && 'text-xl')}>Extracted Medicines</h2>
+              <Button
+                variant="outline"
+                onClick={() => setParsedMedicines(prev => [...prev, { name: '', strength: '', frequency: '', confirmed: true }])}
+                className={cn(elderlyMode && 'h-12 text-lg')}
+              >
+                <Plus className="mr-2" /> Add Medicine
+              </Button>
+            </div>
             {parsedMedicines.map((medicine, index) => (
-              <Card 
-                key={index} 
+              <Card
+                key={index}
                 className={cn(
                   'shadow-soft transition-all',
                   medicine.confirmed && 'ring-2 ring-success'
@@ -241,7 +287,7 @@ export const PrescriptionUpload = () => {
                       onCheckedChange={() => toggleMedicineConfirmed(index)}
                       className="mt-1"
                     />
-                    
+
                     <div className="flex-1 space-y-3">
                       <div className="flex items-center gap-2">
                         <div className="w-10 h-10 rounded-full bg-pill-blue flex items-center justify-center">
@@ -253,7 +299,7 @@ export const PrescriptionUpload = () => {
                           className={cn('font-semibold', elderlyMode && 'text-lg h-12')}
                         />
                       </div>
-                      
+
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <Label className="text-xs text-muted-foreground">Strength</Label>
@@ -272,7 +318,7 @@ export const PrescriptionUpload = () => {
                           />
                         </div>
                       </div>
-                      
+
                       {medicine.instructions && (
                         <div>
                           <Label className="text-xs text-muted-foreground">Instructions</Label>
@@ -288,7 +334,7 @@ export const PrescriptionUpload = () => {
                 </CardContent>
               </Card>
             ))}
-            
+
             <div className="flex gap-3 pt-4">
               <Button
                 variant="outline"

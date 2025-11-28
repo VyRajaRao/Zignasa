@@ -8,8 +8,13 @@ import {
   Notification, 
   CaregiverLink,
   Prescription,
-  DoseStatus
+  DoseStatus,
+  Order
 } from '@/types';
+import { initEmail, sendNotificationEmail, sendPrescriptionUploadEmail, sendOrderEmail } from '@/services/email';
+
+// Initialize EmailJS SDK safely at module load (guarded inside initEmail)
+try { initEmail(); } catch (e) { /* ignore init errors during SSR or test env */ }
 
 interface AppState {
   // Auth
@@ -23,6 +28,7 @@ interface AppState {
   notifications: Notification[];
   caregiverLinks: CaregiverLink[];
   prescriptions: Prescription[];
+  orders: Order[];
   
   // UI State
   elderlyMode: boolean;
@@ -60,6 +66,11 @@ interface AppState {
   addPrescription: (prescription: Prescription) => void;
   updatePrescription: (id: string, updates: Partial<Prescription>) => void;
   
+  // Order actions
+  addOrder: (order: Order) => void;
+  updateOrder: (id: string, updates: Partial<Order>) => void;
+  deleteOrder: (id: string) => void;
+  
   // UI actions
   toggleElderlyMode: () => void;
   
@@ -81,6 +92,7 @@ export const useStore = create<AppState>()(
       notifications: [],
       caregiverLinks: [],
       prescriptions: [],
+      orders: [],
       elderlyMode: false,
       
       // Auth actions
@@ -93,7 +105,8 @@ export const useStore = create<AppState>()(
         doseLogs: [],
         notifications: [],
         caregiverLinks: [],
-        prescriptions: []
+        prescriptions: [],
+        orders: []
       }),
       updateUser: (updates) => set((state) => ({
         user: state.user ? { ...state.user, ...updates } : null
@@ -159,9 +172,27 @@ export const useStore = create<AppState>()(
       },
       
       // Notification actions
-      addNotification: (notification) => set((state) => ({
-        notifications: [notification, ...state.notifications]
-      })),
+      addNotification: (notification) => {
+        set((state) => ({
+          notifications: [notification, ...state.notifications]
+        }));
+
+        const user = get().user;
+        try {
+          const settings = user?.notificationSettings;
+          const map: Record<string, boolean | undefined> = {
+            DOSE_DUE: settings?.doseReminders,
+            MISSED_DOSE: settings?.missedDoseAlerts,
+            REFILL_WARNING: settings?.refillWarnings,
+            CAREGIVER_ALERT: settings?.missedDoseAlerts
+          };
+          if (settings?.emailEnabled && map[notification.type]) {
+            void sendNotificationEmail(notification, user!).catch(() => {});
+          }
+        } catch (e) {
+          void 0;
+        }
+      },
       markNotificationRead: (id) => set((state) => ({
         notifications: state.notifications.map((n) =>
           n.id === id ? { ...n, read: true } : n
@@ -180,13 +211,50 @@ export const useStore = create<AppState>()(
       })),
       
       // Prescription actions
-      addPrescription: (prescription) => set((state) => ({
-        prescriptions: [...state.prescriptions, prescription]
-      })),
+      addPrescription: (prescription) => {
+        set((state) => ({ prescriptions: [...state.prescriptions, prescription] }));
+        try {
+          const user = get().user;
+          if (user?.notificationsEnabled) {
+            void sendPrescriptionUploadEmail(prescription, user).catch(() => {});
+          }
+        } catch (e) {
+          // ignore
+        }
+      },
       updatePrescription: (id, updates) => set((state) => ({
         prescriptions: state.prescriptions.map((p) =>
           p.id === id ? { ...p, ...updates } : p
         )
+      })),
+
+      // Order actions
+      addOrder: (order) => {
+        set((state) => ({ orders: [order, ...state.orders] }));
+        // Auto-increment stock for linked medicines
+        const items = order.items || [];
+        const meds = get().medicines;
+        const updated = meds.map(m => {
+          const qty = items.filter(i => i.medicineId === m.id).reduce((sum, i) => sum + i.quantity, 0);
+          return qty > 0 ? { ...m, stockCount: m.stockCount + qty } : m;
+        });
+        set({ medicines: updated });
+
+        try {
+          const user = get().user;
+          const enabled = user?.notificationSettings?.orderNotifications && user?.notificationSettings?.emailEnabled;
+          if (enabled) {
+            void sendOrderEmail(order, user!).catch(() => {});
+          }
+        } catch (e) {
+          // ignore email errors
+        }
+      },
+      updateOrder: (id, updates) => set((state) => ({
+        orders: state.orders.map((o) => (o.id === id ? { ...o, ...updates } : o))
+      })),
+      deleteOrder: (id) => set((state) => ({
+        orders: state.orders.filter((o) => o.id !== id)
       })),
       
       // UI actions
@@ -202,34 +270,43 @@ export const useStore = create<AppState>()(
       }),
       
       // Stock management
-      decrementStock: (medicineId, amount) => set((state) => {
-        const medicine = state.medicines.find(m => m.id === medicineId);
-        if (!medicine) return state;
-        
+      decrementStock: (medicineId, amount) => {
+        const medicine = get().medicines.find(m => m.id === medicineId);
+        if (!medicine) return;
+
         const newStock = Math.max(0, medicine.stockCount - amount);
-        const updatedMedicines = state.medicines.map(m =>
+        const updatedMedicines = get().medicines.map(m =>
           m.id === medicineId ? { ...m, stockCount: newStock } : m
         );
-        
-        // Check for refill warning
+
+        // apply state update
+        set({ medicines: updatedMedicines });
+
+        // Check for refill warning and notify
         if (newStock <= medicine.refillThreshold && newStock > 0) {
           const notification: Notification = {
             id: generateId(),
-            userId: state.user?.id || '',
+            userId: get().user?.id || '',
             type: 'REFILL_WARNING',
             message: `${medicine.name} is running low. Only ${newStock} ${medicine.form}s remaining.`,
             medicineId: medicine.id,
             createdAt: new Date().toISOString(),
             read: false
           };
-          return {
-            medicines: updatedMedicines,
-            notifications: [notification, ...state.notifications]
-          };
+
+          set((state) => ({ notifications: [notification, ...state.notifications] }));
+
+          try {
+            const user = get().user;
+            const enabled = user?.notificationSettings?.refillWarnings && user?.notificationSettings?.emailEnabled;
+            if (enabled) {
+              void sendNotificationEmail(notification, user!).catch(() => {});
+            }
+          } catch (e) {
+            // ignore email errors
+          }
         }
-        
-        return { medicines: updatedMedicines };
-      })
+      }
     }),
     {
       name: 'medicine-reminder-storage'

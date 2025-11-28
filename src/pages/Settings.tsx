@@ -15,11 +15,13 @@ import {
   Copy, 
   Check, 
   User,
-  Share2
+  Share2,
+  Mail
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useState } from 'react';
 import { useVoiceReminder } from '@/hooks/useVoiceReminder';
+import integrations from '@/services/integrations';
 
 export const Settings = () => {
   const { 
@@ -92,6 +94,8 @@ export const Settings = () => {
             </div>
           </CardContent>
         </Card>
+
+          {/* Integrations moved to dedicated Integrations page */}
 
         {/* Caregiver Invite Code (Patient only) */}
         {user?.role === 'PATIENT' && user?.caregiverInviteCode && (
@@ -224,6 +228,60 @@ export const Settings = () => {
                 onCheckedChange={handleToggleNotifications}
                 className="scale-125"
               />
+            </div>
+
+            <Separator />
+
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <Mail size={18} />
+                <h4 className={cn('font-medium', elderlyMode && 'text-lg')}>Email Notifications</h4>
+              </div>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className={cn('text-base', elderlyMode && 'text-lg')}>Enable Emails</Label>
+                    <p className={cn('text-sm text-muted-foreground', elderlyMode && 'text-base')}>Send emails for selected alerts</p>
+                  </div>
+                  <Switch
+                    checked={user?.notificationSettings?.emailEnabled ?? false}
+                    onCheckedChange={(checked) => updateUser({ notificationSettings: { ...(user?.notificationSettings || {}), emailEnabled: checked } })}
+                    className="scale-125"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label className={cn('text-base', elderlyMode && 'text-lg')}>Dose Reminders</Label>
+                  <Switch
+                    checked={user?.notificationSettings?.doseReminders ?? true}
+                    onCheckedChange={(checked) => updateUser({ notificationSettings: { ...(user?.notificationSettings || {}), doseReminders: checked } })}
+                    className="scale-125"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label className={cn('text-base', elderlyMode && 'text-lg')}>Missed Dose Alerts</Label>
+                  <Switch
+                    checked={user?.notificationSettings?.missedDoseAlerts ?? true}
+                    onCheckedChange={(checked) => updateUser({ notificationSettings: { ...(user?.notificationSettings || {}), missedDoseAlerts: checked } })}
+                    className="scale-125"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label className={cn('text-base', elderlyMode && 'text-lg')}>Refill Warnings</Label>
+                  <Switch
+                    checked={user?.notificationSettings?.refillWarnings ?? true}
+                    onCheckedChange={(checked) => updateUser({ notificationSettings: { ...(user?.notificationSettings || {}), refillWarnings: checked } })}
+                    className="scale-125"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label className={cn('text-base', elderlyMode && 'text-lg')}>Order Notifications</Label>
+                  <Switch
+                    checked={user?.notificationSettings?.orderNotifications ?? true}
+                    onCheckedChange={(checked) => updateUser({ notificationSettings: { ...(user?.notificationSettings || {}), orderNotifications: checked } })}
+                    className="scale-125"
+                  />
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>

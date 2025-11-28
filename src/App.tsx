@@ -18,6 +18,11 @@ import Prescriptions from "./pages/Prescriptions";
 import PrescriptionUpload from "./pages/PrescriptionUpload";
 import Caregiver from "./pages/Caregiver";
 import NotFound from "./pages/NotFound";
+import Orders from "./pages/Orders";
+import Integrations from "./pages/Integrations";
+import OrdersStore from "./pages/OrdersStore";
+import VideoConsultation from "./pages/VideoConsultation";
+import PrescriptionVoice from "./pages/PrescriptionVoice";
 
 const queryClient = new QueryClient();
 
@@ -69,6 +74,11 @@ const App = () => {
               <Route path="/prescriptions" element={<ProtectedRoute><Prescriptions /></ProtectedRoute>} />
               <Route path="/prescriptions/upload" element={<ProtectedRoute><PrescriptionUpload /></ProtectedRoute>} />
               <Route path="/caregiver" element={<ProtectedRoute><Caregiver /></ProtectedRoute>} />
+              <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
+              <Route path="/orders-store" element={<ProtectedRoute><OrdersStore /></ProtectedRoute>} />
+              <Route path="/video-consultation" element={<ProtectedRoute><VideoConsultation /></ProtectedRoute>} />
+              <Route path="/prescription-voice" element={<ProtectedRoute><PrescriptionVoice /></ProtectedRoute>} />
+              <Route path="/integrations" element={<ProtectedRoute><Integrations /></ProtectedRoute>} />
               
               {/* Catch-all */}
               <Route path="*" element={<NotFound />} />

@@ -73,6 +73,8 @@ export const MedicineForm = ({ existingMedicine, existingSchedule }: MedicineFor
   const [dosageAmount, setDosageAmount] = useState(existingSchedule?.dosageAmount?.toString() || '1');
   const [startDate, setStartDate] = useState(existingSchedule?.startDate?.split('T')[0] || new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(existingSchedule?.endDate?.split('T')[0] || '');
+  const [maxDosePerIntake, setMaxDosePerIntake] = useState(existingSchedule?.maxDosePerIntake?.toString() || '');
+  const [maxDosePerDay, setMaxDosePerDay] = useState(existingSchedule?.maxDosePerDay?.toString() || '');
 
   const handleAddTime = () => {
     setTimesOfDay([...timesOfDay, '12:00']);
@@ -137,7 +139,19 @@ export const MedicineForm = ({ existingMedicine, existingSchedule }: MedicineFor
       endDate: endDate ? new Date(endDate).toISOString() : undefined,
       dosageAmount: parseInt(dosageAmount) || 1,
       dosageUnit: form === 'liquid' ? 'ml' : form,
+      maxDosePerIntake: maxDosePerIntake ? parseInt(maxDosePerIntake) : undefined,
+      maxDosePerDay: maxDosePerDay ? parseInt(maxDosePerDay) : undefined,
     };
+
+    const perIntake = schedule.maxDosePerIntake ?? Infinity;
+    const perDay = schedule.maxDosePerDay ?? Infinity;
+    const dailyPlanned = schedule.timesOfDay.length * (schedule.dosageAmount || 1);
+    const exceedsIntake = (schedule.dosageAmount || 1) > perIntake;
+    const exceedsDay = dailyPlanned > perDay;
+    if (exceedsIntake || exceedsDay) {
+      const proceed = window.confirm('Dosage exceeds configured limits. Do you want to proceed?');
+      if (!proceed) return;
+    }
 
     if (existingMedicine) {
       updateMedicine(medicineId, medicine);
@@ -455,6 +469,35 @@ export const MedicineForm = ({ existingMedicine, existingSchedule }: MedicineFor
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className={cn(elderlyMode && 'text-lg h-12')}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="maxDosePerIntake" className={cn(elderlyMode && 'text-lg')}>
+                Max per intake (optional)
+              </Label>
+              <Input
+                id="maxDosePerIntake"
+                type="number"
+                min="1"
+                value={maxDosePerIntake}
+                onChange={(e) => setMaxDosePerIntake(e.target.value)}
+                className={cn('w-32', elderlyMode && 'text-lg h-12')}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="maxDosePerDay" className={cn(elderlyMode && 'text-lg')}>
+                Max per day (optional)
+              </Label>
+              <Input
+                id="maxDosePerDay"
+                type="number"
+                min="1"
+                value={maxDosePerDay}
+                onChange={(e) => setMaxDosePerDay(e.target.value)}
+                className={cn('w-32', elderlyMode && 'text-lg h-12')}
               />
             </div>
           </div>

@@ -10,6 +10,13 @@ export interface User {
   caregiverInviteCode?: string;
   voiceRemindersEnabled: boolean;
   notificationsEnabled: boolean;
+  notificationSettings?: {
+    doseReminders: boolean;
+    missedDoseAlerts: boolean;
+    refillWarnings: boolean;
+    orderNotifications: boolean;
+    emailEnabled: boolean;
+  };
 }
 
 export type MedicineForm = "tablet" | "capsule" | "liquid" | "injection" | "other";
@@ -44,6 +51,8 @@ export interface Schedule {
   endDate?: string;
   dosageAmount: number;
   dosageUnit: string;
+  maxDosePerDay?: number;
+  maxDosePerIntake?: number;
 }
 
 export type DoseStatus = "PENDING" | "TAKEN" | "MISSED" | "SKIPPED";
@@ -102,4 +111,36 @@ export interface ScheduledDose {
   scheduledTime: string;
   status: DoseStatus;
   doseLogId?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  medicineId?: string;
+  name: string;
+  strength?: string;
+  quantity: number;
+  unit?: string;
+}
+
+export interface OrderVendor {
+  name: string;
+  contactEmail?: string;
+  contactPhone?: string;
+}
+
+export interface OrderDelivery {
+  expectedDate?: string;
+  deliveredDate?: string;
+  address?: string;
+  status: "pending" | "shipped" | "delivered" | "cancelled";
+}
+
+export interface Order {
+  id: string;
+  userId: string;
+  vendor: OrderVendor;
+  items: OrderItem[];
+  createdAt: string;
+  notes?: string;
+  delivery: OrderDelivery;
 }

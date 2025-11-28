@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { getTodaysDoses } from '@/services/api';
 import { PillTag } from '@/components/ui/PillTag';
@@ -10,7 +10,7 @@ import { DoseActionModal } from './DoseActionModal';
 import { format } from 'date-fns';
 
 export const TodayScheduleList = () => {
-  const { medicines, schedules, doseLogs, logDose, elderlyMode } = useStore();
+  const { medicines, schedules, doseLogs, logDose, elderlyMode, addNotification, notifications, user } = useStore();
   const { speakDoseReminder, speakConfirmation } = useVoiceReminder();
   const [selectedDose, setSelectedDose] = useState<{
     medicineId: string;
@@ -18,10 +18,78 @@ export const TodayScheduleList = () => {
     scheduledTime: string;
     action: 'TAKEN' | 'SKIPPED';
   } | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | undefined>(undefined);
+  const [, setTick] = useState(0);
+
+  // Force re-render every minute to update "due" status
+  useEffect(() => {
+    const timer = setInterval(() => setTick(t => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   const todaysDoses = getTodaysDoses(medicines, schedules, doseLogs);
   const now = new Date();
   const currentHour = now.getHours();
+
+  // Create dose due/missed notifications and emails with dedupe
+  const notificationIndex = useMemo(() => new Set(notifications.map(n => `${n.type}:${n.medicineId}:${n.createdAt.slice(0, 13)}`)), [notifications]);
+
+  useEffect(() => {
+    todaysDoses.forEach(d => {
+      const today = new Date().toISOString().split('T')[0];
+      const [hours, minutes] = d.time.split(':').map(Number);
+      const due = new Date(`${today}T${d.time}:00`);
+      const windowMs = 10 * 60 * 1000; // 10 minute window
+
+      if (d.status === 'PENDING' && Math.abs(now.getTime() - due.getTime()) <= windowMs) {
+        const key = `DOSE_DUE:${d.medicine.id}:${today}${d.time.substring(0, 2)}`;
+        if (!notificationIndex.has(key) && user?.notificationSettings?.doseReminders) {
+          addNotification({
+            id: Math.random().toString(36).slice(2),
+            userId: user?.id || '',
+            type: 'DOSE_DUE',
+            message: `Time to take ${d.medicine.name} (${d.medicine.strength}).`,
+            medicineId: d.medicine.id,
+            createdAt: new Date().toISOString(),
+            read: false
+          });
+        }
+      }
+
+      if (d.status === 'MISSED' && user?.notificationSettings?.missedDoseAlerts) {
+        const key = `MISSED_DOSE:${d.medicine.id}:${today}${d.time.substring(0, 2)}`;
+        if (!notificationIndex.has(key)) {
+          addNotification({
+            id: Math.random().toString(36).slice(2),
+            userId: user?.id || '',
+            type: 'MISSED_DOSE',
+            message: `Missed dose: ${d.medicine.name} scheduled at ${d.time}.`,
+            medicineId: d.medicine.id,
+            createdAt: new Date().toISOString(),
+            read: false
+          });
+        }
+      }
+      const windowStart = new Date();
+      windowStart.setDate(windowStart.getDate() - 2);
+      const missedCount = doseLogs.filter(l => l.medicineId === d.medicine.id && l.status === 'MISSED' && new Date(l.scheduledTime) >= windowStart).length;
+      if (missedCount >= 3 && user?.notificationSettings?.missedDoseAlerts) {
+        const key = `CAREGIVER_ALERT:${d.medicine.id}:${today}`;
+        if (!notificationIndex.has(key)) {
+          addNotification({
+            id: Math.random().toString(36).slice(2),
+            userId: user?.id || '',
+            type: 'CAREGIVER_ALERT',
+            message: `Multiple missed doses detected for ${d.medicine.name}.`,
+            medicineId: d.medicine.id,
+            createdAt: new Date().toISOString(),
+            read: false
+          });
+        }
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todaysDoses, user?.id, user?.notificationSettings]);
 
   // Group doses by time period
   const groupedDoses = {
@@ -64,6 +132,19 @@ export const TodayScheduleList = () => {
   };
 
   const handleTakeDose = (medicineId: string, medicineName: string, scheduledTime: string) => {
+    const schedule = schedules.find(s => s.medicineId === medicineId);
+    let warning: string | undefined;
+    const today = new Date().toISOString().split('T')[0];
+    if (schedule) {
+      if (schedule.maxDosePerIntake && schedule.dosageAmount > schedule.maxDosePerIntake) {
+        warning = `This intake exceeds the max per intake (${schedule.maxDosePerIntake}). Proceed with caution.`;
+      }
+      const takenToday = doseLogs.filter(l => l.medicineId === medicineId && l.status === 'TAKEN' && l.scheduledTime.startsWith(today)).length * (schedule.dosageAmount || 1);
+      if (schedule.maxDosePerDay && takenToday + (schedule.dosageAmount || 1) > schedule.maxDosePerDay) {
+        warning = `This will exceed max daily dose (${schedule.maxDosePerDay}). Confirm to proceed.`;
+      }
+    }
+    setWarningMessage(warning);
     setSelectedDose({ medicineId, medicineName, scheduledTime, action: 'TAKEN' });
   };
 
@@ -73,7 +154,7 @@ export const TodayScheduleList = () => {
 
   const handleConfirmAction = (notes?: string) => {
     if (!selectedDose) return;
-    
+
     const today = new Date().toISOString().split('T')[0];
     logDose(
       selectedDose.medicineId,
@@ -81,13 +162,35 @@ export const TodayScheduleList = () => {
       selectedDose.action,
       notes
     );
-    
+    if (selectedDose.action === 'TAKEN') {
+      const schedule = schedules.find(s => s.medicineId === selectedDose.medicineId);
+      if (schedule) {
+        const perIntake = schedule.maxDosePerIntake || Infinity;
+        const perDay = schedule.maxDosePerDay || Infinity;
+        const intakeExceeded = (schedule.dosageAmount || 1) > perIntake;
+        const takenTodayCount = doseLogs.filter(l => l.medicineId === selectedDose.medicineId && l.status === 'TAKEN' && l.scheduledTime.startsWith(today)).length * (schedule.dosageAmount || 1);
+        const dailyExceeded = takenTodayCount > perDay;
+        if (intakeExceeded || dailyExceeded) {
+          addNotification({
+            id: Math.random().toString(36).slice(2),
+            userId: user?.id || '',
+            type: 'CAREGIVER_ALERT',
+            message: `High dose recorded for ${schedule.medicineId}. Please review.`,
+            medicineId: selectedDose.medicineId,
+            createdAt: new Date().toISOString(),
+            read: false
+          });
+        }
+      }
+    }
+
     speakConfirmation(
       selectedDose.action.toLowerCase(),
       selectedDose.medicineName
     );
-    
+
     setSelectedDose(null);
+    setWarningMessage(undefined);
   };
 
   const handleVoiceReminder = (medicineName: string, strength: string, time: string) => {
@@ -111,9 +214,9 @@ export const TodayScheduleList = () => {
     <div className="space-y-6">
       {Object.entries(groupedDoses).map(([period, doses]) => {
         if (doses.length === 0) return null;
-        
+
         const periodInfo = periodLabels[period as keyof typeof periodLabels];
-        
+
         return (
           <div key={period} className="space-y-3">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -121,7 +224,7 @@ export const TodayScheduleList = () => {
               <span className="font-medium">{periodInfo.label}</span>
               <span className="text-xs">({periodInfo.time})</span>
             </div>
-            
+
             <div className="space-y-2">
               {doses.map((dose, index) => (
                 <div
@@ -139,7 +242,7 @@ export const TodayScheduleList = () => {
                       name={dose.medicine.name}
                       size={elderlyMode ? 'lg' : 'md'}
                     />
-                    
+
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <h4 className={cn(
@@ -190,7 +293,7 @@ export const TodayScheduleList = () => {
                         )}
                       </div>
                     </div>
-                    
+
                     {dose.status === 'PENDING' && (
                       <div className="flex gap-2">
                         <Button
@@ -222,7 +325,7 @@ export const TodayScheduleList = () => {
                         </Button>
                       </div>
                     )}
-                    
+
                     {dose.status === 'MISSED' && (
                       <Button
                         variant="outline"
@@ -245,13 +348,14 @@ export const TodayScheduleList = () => {
           </div>
         );
       })}
-      
+
       <DoseActionModal
         open={!!selectedDose}
         onClose={() => setSelectedDose(null)}
         onConfirm={handleConfirmAction}
         medicineName={selectedDose?.medicineName || ''}
         action={selectedDose?.action || 'TAKEN'}
+        warningMessage={warningMessage}
       />
     </div>
   );
